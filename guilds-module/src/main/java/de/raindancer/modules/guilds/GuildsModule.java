@@ -54,7 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class GuildsModule implements FlexModule {
 
-    private static final ModuleInfo INFO = ModuleInfo.of("guilds", "Guilds", "0.37.0")
+    private static final ModuleInfo INFO = ModuleInfo.of("guilds", "Guilds", "0.37.1")
             .describedAs("Guilds founded by players: a ladder of ranks with their own permissions, a bank with daily "
                     + "limits, levels earned by playing that unlock members, allies and a guild home, alliances and "
                     + "rivals, a skill tree of perks bought with the guild's levels, guild, officer and ally chat, and the guild's tag in "
@@ -212,8 +212,8 @@ public final class GuildsModule implements FlexModule {
         context.closeWith(() -> de.raindancer.core.social.team.Groups.unregister("guilds"));
         de.raindancer.core.social.team.Groups.registerTreasury("guilds", bank.treasury(guilds));
         context.closeWith(() -> de.raindancer.core.social.team.Groups.unregisterTreasury("guilds"));
-        fire.open(context.core().combat(), context.plugin().getName());
-        context.closeWith(() -> fire.close(context.core().combat()));
+        fire.open(context.core().combat(), context.core().messages(), context.plugin().getName());
+        context.closeWith(() -> fire.close(context.core().combat(), context.core().messages(), context.plugin().getName()));
 
         EnchantBook enchantBook = new EnchantBook(database);
         if (!enchantBook.load()) {

@@ -16,6 +16,8 @@ guilds:
   renamed: "<gray>The guild is called <white><name></white> now <dark_gray>(<by>)</dark_gray>."
   disband-confirm: "<yellow>This disbands <guild><yellow> for good: every member leaves and the bank is shared out. <gray>Type the same command with <white>confirm</white> at the end."
   info: "<guild> <tag><gray>: level <white><level></white>, <white><members></white>/<white><cap></white> members, led by <white><leader></white>, <white><allies></white> ally(ies). Joining: <white><joining></white>."
+  combat:
+    friendly-fire: "<red>Your guild has friendly fire off: you cannot hurt its members, or its allies. <gray>A rank allowed to change the guild's choices can switch it on in <white>/guild</white>."
   announce:
     founded: "<gold>A new guild: <guild><gold>, founded by <white><player></white>."
     disbanded: "<gray>The guild <guild><gray> is no more."

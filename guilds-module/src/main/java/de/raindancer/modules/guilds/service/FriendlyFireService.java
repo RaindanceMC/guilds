@@ -1,5 +1,7 @@
 package de.raindancer.modules.guilds.service;
 
+import de.raindancer.core.ui.messages.Messages;
+
 import de.raindancer.core.world.combat.Attack;
 import de.raindancer.core.world.combat.Combat;
 import de.raindancer.core.world.combat.Verdict;
@@ -35,11 +37,20 @@ public final class FriendlyFireService implements IGuildsService {
         return rule.judge(attack.attackerOf().flatMap(book::guildOf), attack.victimOf().flatMap(book::guildOf));
     }
 
-    public void open(Combat combat, String plugin) {
+    /** What the attacker reads when the guild stopped the hit, instead of Core's "something is protecting that". */
+    public static final String REFUSED = "guilds.combat.friendly-fire";
+
+    public void open(Combat combat, Messages messages, String plugin) {
         combat.alsoAsk(plugin, asked);
+        if (messages != null) {
+            messages.overrideFor(plugin, "combat.protected", REFUSED);
+        }
     }
 
-    public void close(Combat combat) {
+    public void close(Combat combat, Messages messages, String plugin) {
         combat.stopAsking(asked);
+        if (messages != null) {
+            messages.forgetOverridesFor(plugin);
+        }
     }
 }
