@@ -87,7 +87,7 @@ public final class GuildSettingsMenu extends Menu implements IGuildsScreen {
                         "", "<gray>Click to type it.", "<gray>Right click to clear it."), locked,
                 click -> {
                     if (click.isRightClick()) {
-                        IGuildsScreen.tell(services, viewer, this, () -> services.guilds().motd(me, ""));
+                        IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().motd(me, ""));
                         return;
                     }
                     IGuildsScreen.askInWindow(services, viewer, this, "The message of the day", guild.motd(), 200,
@@ -95,14 +95,14 @@ public final class GuildSettingsMenu extends Menu implements IGuildsScreen {
                 });
         band(MenuLayout.RULES, 4, edit, Icons.of(guild.joinMode().icon(), "<white>Who may join",
                         "<gray>" + guild.joinMode().title(), "", "<gray>Click to change."), locked,
-                click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().joinMode(me, guild.joinMode().next())));
+                click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().joinMode(me, guild.joinMode().next())));
         band(MenuLayout.RULES, 6, leader, Icons.of(Material.IRON_SWORD, "<white>Friendly fire",
                         "<gray>Members hurting each other: " + (guild.friendlyFire() ? "<red>on" : "<green>off"),
                         "<gray>Members hurting allies: " + (guild.allyFriendlyFire() ? "<red>on" : "<green>off"),
                         "", "<gray>Click to switch it for members.", "<gray>Right click to switch it for allies.",
                         "<dark_gray>Only ever stops damage; it never allows", "<dark_gray>PvP where the server does not."),
                 "Only the leader decides this.",
-                click -> IGuildsScreen.tell(services, viewer, this, () -> click.isRightClick()
+                click -> IGuildsScreen.redraw(services, viewer, this, () -> click.isRightClick()
                         ? services.guilds().friendlyFire(me, guild.friendlyFire(), !guild.allyFriendlyFire())
                         : services.guilds().friendlyFire(me, !guild.friendlyFire(), guild.allyFriendlyFire())));
 
@@ -153,7 +153,7 @@ public final class GuildSettingsMenu extends Menu implements IGuildsScreen {
                         "", "<gray>Click to paint it.", "<gray>Right click to take the paint off."), locked,
                 click -> {
                     if (click.isRightClick()) {
-                        IGuildsScreen.tell(services, viewer, this, () -> services.guilds().style(me, tag,
+                        IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().style(me, tag,
                                 de.raindancer.core.ui.text.NameStyle.NONE));
                         return;
                     }

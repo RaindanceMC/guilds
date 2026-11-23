@@ -73,12 +73,12 @@ public final class MemberMenu extends Menu implements IGuildsScreen {
                         "<gray>" + GuildDialog.escaped(rank) + " → <white>" + up.map(each -> GuildDialog.escaped(each.name())).orElse("none"),
                         "", "<gray>Click to promote."),
                 promote.isSuccess() ? "They are as high as promotion goes." : why(promote),
-                click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().step(me, member, true)));
+                click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().step(me, member, true)));
         band(MenuLayout.WHO, 3, promote.isSuccess() && down.isPresent(), Icons.arrow(Arrow.DOWN, "<white>Demote",
                         "<gray>" + GuildDialog.escaped(rank) + " → <white>" + down.map(each -> GuildDialog.escaped(each.name())).orElse("none"),
                         "", "<gray>Click to demote."),
                 promote.isSuccess() ? "They are on the lowest rank." : why(promote),
-                click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().step(me, member, false)));
+                click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().step(me, member, false)));
         band(MenuLayout.WHO, 5, promote.isSuccess(), Icons.of(Material.LADDER, "<white>Choose a rank",
                         "<gray>Any rank below your own.", "", "<gray>Click to pick one."),
                 why(promote), click -> {

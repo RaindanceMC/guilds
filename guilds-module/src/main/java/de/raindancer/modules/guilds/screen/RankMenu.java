@@ -76,7 +76,7 @@ public final class RankMenu extends Menu implements IGuildsScreen {
                     (on ? "<green>" : "<gray>") + permission.title(), "<gray>" + permission.description(),
                     "", on ? "<green>Allowed. <gray>Click to take it away." : "<red>Not allowed. <gray>Click to allow it.");
             cell(1 + index / 7, 1 + index % 7, may.isSuccess() ? icon : Icons.locked(icon, why(may)),
-                    may.isSuccess() ? click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().toggle(me, rankId, permission))
+                    may.isSuccess() ? click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().toggle(me, rankId, permission))
                             : click -> services.messages().send(viewer, may.messageKey()));
         }
         GuildOutcome edit = services.guilds().ranks().mayEdit(guild, me, rank);
@@ -92,9 +92,9 @@ public final class RankMenu extends Menu implements IGuildsScreen {
                             .orElse(GuildOutcome.INVALID_AMOUNT));
                 }));
         toolbar(3, edit.isSuccess(), Icons.arrow(Arrow.UP, "<white>Move up the ladder", "", "<gray>Click to swap with the rank above."),
-                why(edit), click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().moveRank(me, rankId, true)));
+                why(edit), click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().moveRank(me, rankId, true)));
         toolbar(5, edit.isSuccess(), Icons.arrow(Arrow.DOWN, "<white>Move down the ladder", "", "<gray>Click to swap with the rank below."),
-                why(edit), click -> IGuildsScreen.tell(services, viewer, this, () -> services.guilds().moveRank(me, rankId, false)));
+                why(edit), click -> IGuildsScreen.redraw(services, viewer, this, () -> services.guilds().moveRank(me, rankId, false)));
         if (edit.isSuccess()) {
             danger(Icons.of(Material.BARRIER, "<red>Delete this rank", "<gray>Only a rank nobody holds.", "", "<gray>You will be asked first."),
                     click -> new ConfirmScreen(services, viewer, this, "<red>Delete " + GuildDialog.escaped(rank.name()) + "?",

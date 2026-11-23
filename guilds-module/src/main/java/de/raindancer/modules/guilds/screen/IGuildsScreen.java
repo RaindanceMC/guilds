@@ -34,6 +34,19 @@ public interface IGuildsScreen {
     }
 
     /**
+     * A button whose result the redrawn page shows: success says nothing, anything else still says why.
+     */
+    static void redraw(GuildsServices services, Player viewer, Menu page, Supplier<GuildOutcome> work) {
+        off(services, viewer, work, outcome -> {
+            if (outcome == GuildOutcome.SUCCESS) {
+                page.refresh();
+            } else {
+                tell(services, viewer, page, outcome);
+            }
+        });
+    }
+
+    /**
      * Does a guild's work — it reads and writes the database — off the server's threads, then says how it went and
      * redraws the page, on the viewer's own thread.
      */

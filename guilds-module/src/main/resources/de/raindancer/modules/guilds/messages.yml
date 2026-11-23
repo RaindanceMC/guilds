@@ -87,11 +87,9 @@ guilds:
     race-empty: "<gray>Nobody has earned anything yet this week. Be first."
   npc:
     placed: "<green>A <white><npc></white> stands here now. Members right click them. <gray>/guild admin npc remove takes them away."
-    removed: "<green>The nearest attendant is gone."
     none: "<red>There is no attendant within four blocks of you."
     no-bank: "<red>There is no bank on this server right now."
     own-placed: "<green>Your guild's <white><npc></white> stands here now. Members right click them. <gray>/guild npc remove <kind> takes them away."
-    own-removed: "<green>Your guild's <npc> is gone."
     not-placed: "<red>Your guild has no <npc> standing anywhere."
     already: "<red>Your guild already has a <npc>. <gray>/guild npc remove <kind> first, then place them here."
     not-allowed: "<red>Your rank may not place the guild's attendants. <gray>The leader gives ranks \"Place attendants\" on /guild, then Ranks."

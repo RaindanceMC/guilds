@@ -193,7 +193,6 @@ public final class HomeService implements IGuildsService {
         @Override
         public void arrived(Player traveller, Location where, Trip trip) {
             waits.start(traveller.getUniqueId());
-            notify.tell(traveller.getUniqueId(), "guilds.home.arrived", "guild", GuildNotifier.title(guild));
         }
 
         @Override

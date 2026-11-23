@@ -507,9 +507,8 @@ public final class GuildCommand implements IGuildsCommand {
                 live.messages().send(player, "guilds.npc.not-allowed");
             } else if (!live.npcs().isLoaded()) {
                 live.messages().send(player, "guilds.npc.wait");
-            } else {
-                live.messages().send(player, live.npcs().remove(own.get(), desk.get())
-                        ? "guilds.npc.own-removed" : "guilds.npc.not-placed", "npc", title);
+            } else if (!live.npcs().remove(own.get(), desk.get())) {
+                live.messages().send(player, "guilds.npc.not-placed", "npc", title);
             }
             return;
         }
@@ -530,8 +529,9 @@ public final class GuildCommand implements IGuildsCommand {
         }
         String which = args.length > 1 ? args[1] : "";
         if (which.equalsIgnoreCase("remove")) {
-            live.messages().send(player, de.raindancer.core.social.desk.ServiceDesks.removeNearest(player)
-                    ? "guilds.npc.removed" : "guilds.npc.none");
+            if (!de.raindancer.core.social.desk.ServiceDesks.removeNearest(player)) {
+                live.messages().send(player, "guilds.npc.none");
+            }
             return;
         }
         Optional<de.raindancer.core.social.desk.ServiceDesk> desk = de.raindancer.modules.guilds.GuildDesks.named(which);
