@@ -45,7 +45,10 @@ import org.bukkit.entity.Player;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Guilds. Membership and names live in Core's team roster, money moves through Core's economy, combat refusals
@@ -88,8 +91,8 @@ public final class GuildsModule implements FlexModule {
         boolean network = context.core().network().isNetwork();
         String serverId = network ? context.core().network().serverId() : "";
         if (own != database) {
-            GuildMigration.Report moved = GuildMigration.run(own, database, serverId,
-                    problem -> context.log().warn("guilds: {}", problem), System::currentTimeMillis);
+            GuildMigration.Report moved = askedElsewhere("migration", () -> GuildMigration.run(own, database, serverId,
+                    problem -> context.log().warn("guilds: {}", problem), System::currentTimeMillis));
             if (moved.failed()) {
                 context.log().error("This server's own guilds could not all be brought into the network's database; "
                         + "they are tried again at the next start.");
@@ -124,9 +127,9 @@ public final class GuildsModule implements FlexModule {
             context.log().error("The guilds database could not be read. Every guild is held as it is and no change is "
                     + "accepted until it can be. Saving now would replace everybody's guilds with nobody's.");
         }
-        int vaults = VaultImport.run(database, book.all(),
+        int vaults = askedElsewhere("vault import", () -> VaultImport.run(database, loading.all(),
                 owner -> new YamlStore(context.dataFolder().resolve("vaults").resolve(owner + ".yml")), serverId,
-                problem -> context.log().warn("guilds: {}", problem));
+                problem -> context.log().warn("guilds: {}", problem)));
         if (vaults > 0) {
             context.log().info("{} guild vault(s) of this server are in the database now.", vaults);
         }
@@ -162,6 +165,7 @@ public final class GuildsModule implements FlexModule {
                 new VaultStore(database, de.raindancer.core.data.nbt.ItemText.ofTheServer()),
                 System::currentTimeMillis, now, progressSettings.current());
         xp.afterwards(task -> Scheduling.global(context.plugin(), task));
+        xp.databaseOn(task -> Scheduling.async(context.plugin(), task));
         settings.onChange(perks::settings);
         progressSettings.onChange(perks::progressSettings);
         xp.perks(perks);
@@ -216,7 +220,7 @@ public final class GuildsModule implements FlexModule {
         context.closeWith(() -> fire.close(context.core().combat(), context.core().messages(), context.plugin().getName()));
 
         EnchantBook enchantBook = new EnchantBook(database);
-        if (!enchantBook.load()) {
+        if (!askedElsewhere("load", enchantBook::load)) {
             context.log().error("The guilds' unlocked enchantments could not be read; no enchantment counts as unlocked "
                     + "until they can be.");
         }
@@ -307,10 +311,10 @@ public final class GuildsModule implements FlexModule {
                     xp.activity(online.getUniqueId(), Activity.of(XpSource.PLAY, 1));
                 }
             }
-            book.expire(System.currentTimeMillis());
             boolean hourly = minutes.incrementAndGet() % 60 == 0;
-            // Both read and write the database: never inside a tick.
+            // All of it reads and writes the database: never inside a tick.
             Scheduling.async(context.plugin(), () -> {
+                book.expire(System.currentTimeMillis());
                 // A new week's contracts, a standing never made: read here, not by the first thing a member does.
                 book.all().forEach(xp::warm);
                 try {
@@ -387,6 +391,20 @@ public final class GuildsModule implements FlexModule {
             worker.join();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /** The same for work that answers something; its failure is the start's failure. */
+    private static <T> T askedElsewhere(String what, Supplier<T> work) {
+        FutureTask<T> task = new FutureTask<>(work::get);
+        new Thread(task, "RainsGuilds " + what).start();
+        try {
+            return task.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted during the guilds' " + what, interrupted);
+        } catch (ExecutionException failed) {
+            throw new IllegalStateException("the guilds' " + what + " failed", failed.getCause());
         }
     }
 }
