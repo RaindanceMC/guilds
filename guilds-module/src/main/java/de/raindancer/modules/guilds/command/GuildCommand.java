@@ -196,7 +196,7 @@ public final class GuildCommand implements IGuildsCommand {
                 if (live.guilds().guildOf(me).isEmpty()) {
                     say(live, player, GuildOutcome.NO_GUILD);
                 } else {
-                    new ContractsMenu(live, player, null).open();
+                    ContractsMenu.show(live, player, null);
                 }
             }
             case "invite" -> withPlayer(live, player, rest, target -> say(live, player, live.guilds().invite(me, target)));

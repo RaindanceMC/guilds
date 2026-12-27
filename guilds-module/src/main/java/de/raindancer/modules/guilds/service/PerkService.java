@@ -115,11 +115,12 @@ public final class PerkService implements IGuildsService {
         return Math.max(0, levels.levelOf(guild.xp()) - 1);
     }
 
+    /** The guild's standing as this server knows it: safe on every thread. */
     public Standing standing(Guild guild) {
         return progress.standing(guild.id().value(), () -> levelPointsSoFar(guild));
     }
 
-    /** The guild went up {@code gained} levels: a point each. Called by the experience service. */
+    /** The guild went up {@code gained} levels: a point each. Called by the experience service, off the server's threads. */
     public void levelledUp(Guild before, int gained) {
         if (gained > 0) {
             progress.standing(before.id().value(), () -> levelPointsSoFar(before),
@@ -466,7 +467,7 @@ public final class PerkService implements IGuildsService {
      * first time) and what its vault holds. Off the server's threads; cheap when it is all known.
      */
     public void warm(Guild guild) {
-        standing(guild);
+        progress.make(guild.id().value(), () -> levelPointsSoFar(guild));
         if (vaultSlots(guild) <= 0) {
             vaultContents(guild);
         }

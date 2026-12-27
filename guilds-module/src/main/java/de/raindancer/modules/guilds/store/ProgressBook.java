@@ -68,6 +68,8 @@ public final class ProgressBook {
     private final Map<String, List<Contract>> contracts = new HashMap<>();
     private final Map<String, Standing> standings = new HashMap<>();
     private final Map<String, Map<Long, Long>> weekXp = new HashMap<>();
+    /** Guilds whose standing nobody made yet: the level points they had when first asked for it. */
+    private final Map<String, Integer> unmade = new LinkedHashMap<>();
     private Boost boost = Boost.NONE;
     private ProgressStorage.CrownState crown = ProgressStorage.CrownState.NONE;
 
@@ -251,6 +253,7 @@ public final class ProgressBook {
         if (rows.standing == null) {
             standings.remove(guild);
         } else {
+            unmade.remove(guild);
             standings.put(guild, new Standing(rows.standing.levelPoints(), rows.standing.prestige(),
                     rows.standing.crowns(), rows.perks, rows.standing.respecAt()));
         }
@@ -394,8 +397,9 @@ public final class ProgressBook {
     // ------------------------------------------------------------------ standing: perks, prestige, crowns
 
     /**
-     * The guild's standing; one never written is made from {@code levelPointsSoFar} — a guild that levelled before
-     * perks existed starts with a point for every level it already has.
+     * The guild's standing as it is known here: never asks the database. One never written starts with
+     * {@code levelPointsSoFar} — a guild that levelled before perks existed has a point for every level it already
+     * has. Those are noted now, so levels gained before {@link #make} writes them are not counted twice.
      */
     public Standing standing(String guild, IntSupplier levelPointsSoFar) {
         synchronized (this) {
@@ -405,6 +409,24 @@ public final class ProgressBook {
             }
         }
         int points = levelPointsSoFar.getAsInt();
+        synchronized (this) {
+            Standing found = standings.get(guild);
+            return found != null ? found
+                    : new Standing(unmade.computeIfAbsent(guild, key -> points), 0, 0, Map.of(), 0);
+        }
+    }
+
+    /** Writes the standing of a guild that has none yet. Off the server's threads. @return whether there is one now */
+    public boolean make(String guild, IntSupplier levelPointsSoFar) {
+        standing(guild, levelPointsSoFar);
+        Integer points;
+        synchronized (this) {
+            points = unmade.get(guild);
+        }
+        return points == null || make(guild, points);
+    }
+
+    private boolean make(String guild, int points) {
         boolean written = database.write(connection -> {
             if (exists(connection, guild)) {
                 insertStanding(connection, guild, points);
@@ -413,19 +435,29 @@ public final class ProgressBook {
         if (written) {
             fresh.wrote(guild);
             refresh(guild);
+            synchronized (this) {
+                unmade.remove(guild);
+            }
         }
+        return written;
+    }
+
+    private boolean makeAll() {
+        Map<String, Integer> all;
         synchronized (this) {
-            Standing found = standings.get(guild);
-            return found != null ? found : new Standing(points, 0, 0, Map.of(), 0);
+            all = Map.copyOf(unmade);
         }
+        // One that fails is enough to know: the rest would only wait for the same database.
+        return all.entrySet().stream().allMatch(each -> make(each.getKey(), each.getValue()));
     }
 
     /**
      * Changes a standing: {@code change} is given the standing as the database has it and answers the one it
      * should be — or the same, to change nothing. It may run again when another server changed the standing in
-     * between, so it must decide from what it is given.
+     * between, so it must decide from what it is given. Off the server's threads.
      */
     public Standing standing(String guild, IntSupplier levelPointsSoFar, UnaryOperator<Standing> change) {
+        make(guild, levelPointsSoFar);
         Standing known = standing(guild, levelPointsSoFar);
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             Optional<Standing> read = database.read(connection -> readStanding(connection, guild));
@@ -579,13 +611,20 @@ public final class ProgressBook {
 
     // ------------------------------------------------------------------ contracts
 
-    /** The guild's contracts for {@code week}; dealt by {@code deal} the first time the week is asked for. */
+    /** The guild's contracts for {@code week} as they are known here; none when they are not dealt yet. */
+    public synchronized List<Contract> contracts(String guild, long week) {
+        List<Contract> now = contracts.get(guild);
+        return now != null && !now.isEmpty() && now.getFirst().week() == week ? List.copyOf(now) : List.of();
+    }
+
+    /**
+     * The guild's contracts for {@code week}; dealt by {@code deal} the first time the week is asked for. Off the
+     * server's threads.
+     */
     public List<Contract> contracts(String guild, long week, Supplier<List<Contract>> deal) {
-        synchronized (this) {
-            List<Contract> now = contracts.get(guild);
-            if (now != null && !now.isEmpty() && now.getFirst().week() == week) {
-                return List.copyOf(now);
-            }
+        List<Contract> known = contracts(guild, week);
+        if (!known.isEmpty()) {
+            return known;
         }
         List<Contract> dealt = deal.get();
         boolean written = database.write(connection -> {
@@ -631,23 +670,21 @@ public final class ProgressBook {
             refresh(guild);
             announce(guild);
         }
-        synchronized (this) {
-            List<Contract> now = contracts.get(guild);
-            return now != null && !now.isEmpty() && now.getFirst().week() == week ? List.copyOf(now) : dealt;
-        }
+        List<Contract> now = contracts(guild, week);
+        return now.isEmpty() ? dealt : now;
     }
 
     /**
-     * Counts an activity towards this week's contracts. A contract this reaches the goal of is settled at once in
-     * the database; the ones this server won are returned, each exactly once across the network — the others,
-     * finished by another server's count, are that server's to pay.
+     * Counts an activity towards this week's contracts, in memory.
+     *
+     * @return whether one reached its goal: {@link #settle} then says whose it is
      */
-    public List<Contract> advance(String guild, long week, Activity activity) {
+    public boolean advance(String guild, long week, Activity activity) {
         boolean reached = false;
         synchronized (this) {
             List<Contract> now = contracts.get(guild);
             if (now == null || now.isEmpty() || now.getFirst().week() != week) {
-                return List.of();
+                return false;
             }
             for (int index = 0; index < now.size(); index++) {
                 Contract contract = now.get(index);
@@ -661,9 +698,16 @@ public final class ProgressBook {
                 }
             }
         }
-        if (!reached) {
-            return List.of();
-        }
+        return reached;
+    }
+
+    /**
+     * Writes what was counted for the guild now rather than with the next flush. Off the server's threads.
+     *
+     * @return the contracts this write finished, each exactly once across the network — the others, finished by
+     *         another server's count, are that server's to pay
+     */
+    public List<Contract> settle(String guild) {
         List<Contract> finished = write(Set.of(guild), false);
         return finished == null ? List.of() : finished;
     }
@@ -707,6 +751,7 @@ public final class ProgressBook {
         contracts.remove(guild);
         standings.remove(guild);
         weekXp.remove(guild);
+        unmade.remove(guild);
         pendingTotals.remove(guild);
         pendingWeeks.remove(guild);
         pendingContracts.remove(guild);
@@ -715,22 +760,23 @@ public final class ProgressBook {
     // ------------------------------------------------------------------ writing
 
     public synchronized boolean hasUnwritten() {
-        return !pendingTotals.isEmpty() || !pendingWeeks.isEmpty() || !pendingContracts.isEmpty();
+        return !unmade.isEmpty() || !pendingTotals.isEmpty() || !pendingWeeks.isEmpty() || !pendingContracts.isEmpty();
     }
 
     /**
      * Writes what was counted since the last write, as additions. Off the server's threads; never two at once.
-     * Contracts this write finished are told to {@link #onContractFinished}.
+     * Standings nobody made yet are made. Contracts this write finished are told to {@link #onContractFinished}.
      *
      * @return whether everything queued when it started is now written
      */
     public boolean flush() {
+        boolean made = makeAll();
         List<Contract> finished = write(null, true);
         if (finished == null) {
             return false;
         }
         finished.forEach(each -> onFinished.forEach(listener -> listener.accept(each)));
-        return true;
+        return made;
     }
 
     /** @return the contracts this write finished, or null when it could not be written */

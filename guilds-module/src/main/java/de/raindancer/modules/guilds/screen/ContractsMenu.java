@@ -21,9 +21,22 @@ public final class ContractsMenu extends PaginatedMenu<Contract> implements IGui
 
     private final GuildsServices services;
 
-    public ContractsMenu(GuildsServices services, Player viewer, Menu parent) {
+    private ContractsMenu(GuildsServices services, Player viewer, Menu parent) {
         super(viewer, services.brand(), parent);
         this.services = services;
+    }
+
+    /** Opens the page; in the first moments of a week its contracts are dealt first, off the server's threads. */
+    public static void show(GuildsServices services, Player viewer, Menu parent) {
+        ContractsMenu menu = new ContractsMenu(services, viewer, parent);
+        if (!menu.entries().isEmpty()) {
+            menu.open();
+            return;
+        }
+        IGuildsScreen.off(services, viewer, () -> {
+            services.guilds().guildOf(viewer.getUniqueId()).ifPresent(services.xp()::warm);
+            return Boolean.TRUE;
+        }, done -> menu.open());
     }
 
     @Override

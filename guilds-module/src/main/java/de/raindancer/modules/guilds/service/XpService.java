@@ -23,10 +23,14 @@ import de.raindancer.modules.guilds.store.GuildBook;
 import de.raindancer.modules.guilds.store.ProgressBook;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.ToIntBiFunction;
@@ -58,6 +62,11 @@ public final class XpService implements IGuildsService {
     private volatile PerkService perks;
     /** Where what the database reports later — a level reached, a contract finished — is said to the players. */
     private volatile Consumer<Runnable> afterwards = Runnable::run;
+    private volatile Executor elsewhere = Runnable::run;
+    /** Guilds whose contracts of the week are being dealt. */
+    private final Set<String> dealing = ConcurrentHashMap.newKeySet();
+    /** Per guild, what its members did meanwhile and how much of it. */
+    private final Map<String, Map<Activity, Long>> early = new ConcurrentHashMap<>();
 
     /**
      * Says what a flush reports (it runs on the flush thread) on the thread the module chooses — Folia's global
@@ -65,6 +74,11 @@ public final class XpService implements IGuildsService {
      */
     public void afterwards(Consumer<Runnable> run) {
         this.afterwards = run == null ? Runnable::run : run;
+    }
+
+    /** Where database work goes that something on the server's threads asks for: never on the thread that asks. */
+    public void databaseOn(Executor threads) {
+        this.elsewhere = threads;
     }
 
     /** The perks: their experience bonus, and the point every level up brings. Set once the module has them. */
@@ -87,8 +101,15 @@ public final class XpService implements IGuildsService {
         progressSettings(more);
         // The level a guild reaches is read from the database's own count when experience is written, so two
         // servers earning at once cannot both announce the same level.
-        book.onExperience((guild, was, now) -> afterwards.accept(() -> levelled(guild, was, now)));
-        progress.onContractFinished(contract -> afterwards.accept(() -> pay(new TeamId(contract.guild()), contract)));
+        book.onExperience((guild, was, now) -> {
+            points(guild, was, now);
+            afterwards.accept(() -> levelled(guild, was, now));
+        });
+        progress.onContractFinished(this::finished);
+        book.onDisband(guild -> {
+            early.remove(guild);
+            dealing.remove(guild);
+        });
     }
 
     @Override
@@ -138,13 +159,39 @@ public final class XpService implements IGuildsService {
         Guild guild = found.get();
         long counted = earn(player, guild, activity.source(), worth.worth(activity, settings, more));
         if (more.contracts()) {
-            long week = ContractRule.weekOf(now());
-            contracts(guild);
-            for (Contract finished : progress.advance(guild.id().value(), week, activity)) {
-                pay(guild.id(), finished);
+            if (contracts(guild).isEmpty()) {
+                early.compute(guild.id().value(), (key, noted) -> {
+                    Map<Activity, Long> with = noted == null ? new HashMap<>() : noted;
+                    with.merge(new Activity(activity.source(), activity.what(), 0), activity.amount(), Long::sum);
+                    return with;
+                });
+                // Dealt between the look and the note: counted now rather than with the next minute's.
+                if (!contracts(guild).isEmpty()) {
+                    countEarly(guild.id());
+                }
+            } else {
+                count(guild.id(), activity);
             }
         }
         return counted;
+    }
+
+    private void count(TeamId guild, Activity activity) {
+        if (progress.advance(guild.value(), ContractRule.weekOf(now()), activity)) {
+            elsewhere.execute(() -> progress.settle(guild.value()).forEach(this::finished));
+        }
+    }
+
+    /** What was done while the week's contracts were still being dealt. */
+    private void countEarly(TeamId guild) {
+        Map<Activity, Long> noted = early.remove(guild.value());
+        if (noted != null) {
+            noted.forEach((what, amount) -> count(guild, new Activity(what.source(), what.what(), amount)));
+        }
+    }
+
+    private void finished(Contract contract) {
+        afterwards.accept(() -> pay(new TeamId(contract.guild()), contract));
     }
 
     /** The bonus this member gets right now, in percent: the boost and their guildmates nearby. */
@@ -186,12 +233,21 @@ public final class XpService implements IGuildsService {
         progress.add(id.value(), source, counted, ContractRule.weekOf(now()));
     }
 
+    /** The perk points of the levels between {@code before} and {@code after}. Writes the database. */
+    private void points(String guildId, long before, long after) {
+        int gained = levels.levelOf(after) - levels.levelOf(before);
+        PerkService honours = perks;
+        if (gained > 0 && honours != null) {
+            book.guild(guildId).ifPresent(guild -> honours.levelledUp(guild.withXp(before), gained));
+        }
+    }
+
     /**
      * A guild's experience went from {@code before} to {@code after} in a write: tells everybody of each level it
      * went up. Called with the database's totals, so a stretch of experience is announced by the one server that
      * wrote it.
      */
-    public void levelled(String guildId, long before, long after) {
+    private void levelled(String guildId, long before, long after) {
         int from = levels.levelOf(before);
         int to = levels.levelOf(after);
         Optional<Guild> found = book.guild(guildId);
@@ -199,10 +255,6 @@ public final class XpService implements IGuildsService {
             return;
         }
         Guild guild = found.get();
-        PerkService honours = perks;
-        if (honours != null) {
-            honours.levelledUp(guild.withXp(before), to - from);
-        }
         book.log(GuildEvent.of(guildId, now(), GuildEvent.Kind.LEVEL_UP, null, null, 0, String.valueOf(to)));
         notify.members(guild, "guilds.level.up", "guild", GuildNotifier.title(guild), "level", to,
                 "members", levels.memberCap(to), "allies", levels.allySlots(to));
@@ -239,20 +291,50 @@ public final class XpService implements IGuildsService {
 
     // ------------------------------------------------------------------ contracts
 
-    /** This week's contracts for the guild, dealt the first time the week is asked for; empty when switched off. */
+    /**
+     * This week's contracts for the guild as this server knows them. The first time a week is asked for they are
+     * dealt, off the thread that asks: until then, and when switched off, there are none.
+     */
     public List<Contract> contracts(Guild guild) {
         if (!more.contracts()) {
             return List.of();
         }
+        String id = guild.id().value();
         long week = ContractRule.weekOf(now());
+        List<Contract> known = progress.contracts(id, week);
+        // Asked for once: a deal the database did not take is tried again with the next warm, not by every block broken.
+        if (known.isEmpty() && dealing.add(id)) {
+            elsewhere.execute(() -> deal(guild));
+            known = progress.contracts(id, week);
+        }
+        return known;
+    }
+
+    private void deal(Guild guild) {
+        String id = guild.id().value();
+        long week = ContractRule.weekOf(now());
+        List<Contract> drawn = drawn(guild);
+        if (drawn.isEmpty()) {
+            early.remove(id);
+            return;
+        }
+        progress.contracts(id, week, () -> drawn);
+        if (!progress.contracts(id, week).isEmpty()) {
+            dealing.remove(id);
+            countEarly(guild.id());
+        }
+    }
+
+    /** What this week would deal the guild. */
+    List<Contract> drawn(Guild guild) {
         int level = levels.levelOf(guild.xp());
         long step = levels.isTop(level) ? levels.toReach(level) - levels.toReach(level - 1) : levels.toReach(level + 1) - levels.toReach(level);
         long reward = ContractRule.reward(step, more.contractRewardPercent());
         PerkService honours = perks;
         // At most nine: the contracts page has a row of nine.
         int count = Math.min(9, more.contractsPerWeek() + (honours == null ? 0 : honours.extraContracts(guild)));
-        return progress.contracts(guild.id().value(), week, () -> contracts.draw(guild.id().value(), week, guild.size(),
-                count, more.contractSizePercent(), reward));
+        return contracts.draw(guild.id().value(), ContractRule.weekOf(now()), guild.size(), count,
+                more.contractSizePercent(), reward);
     }
 
     /**
@@ -264,7 +346,9 @@ public final class XpService implements IGuildsService {
         if (honours != null) {
             honours.warm(guild);
         }
-        contracts(guild);
+        if (more.contracts()) {
+            deal(guild);
+        }
     }
 
     public long weekEnds() {

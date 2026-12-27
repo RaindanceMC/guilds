@@ -143,7 +143,7 @@ public final class LevelMenu extends Menu implements IGuildsScreen {
         band(MenuLayout.LAND, 2, Icons.of(Material.GOLDEN_HELMET, "<gold>This week's race", race));
         band(MenuLayout.LAND, 4, more.contracts(), Icons.of(Material.FILLED_MAP, "<white>This week's contracts",
                         "<gray>Goals for the whole guild that pay", "<gray>a lump of experience.", "", "<gray>Click to see them."),
-                "Contracts are switched off on this server.", click -> new ContractsMenu(services, viewer, this).open());
+                "Contracts are switched off on this server.", click -> ContractsMenu.show(services, viewer, this));
     }
 
     private static String line(String what, long worth) {

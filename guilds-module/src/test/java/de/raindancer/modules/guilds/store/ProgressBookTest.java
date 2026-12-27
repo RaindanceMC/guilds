@@ -127,8 +127,8 @@ class ProgressBookTest {
         arena.onContractFinished(told::add);
 
         List<List<Contract>> finishedHere = together(
-                () -> smp.advance(elves, WEEK, new Activity(XpSource.MINE, "", 10)),
-                () -> arena.advance(elves, WEEK, new Activity(XpSource.MINE, "", 10)));
+                () -> finish(smp),
+                () -> finish(arena));
         smp.flush();
         arena.flush();
         servers.settle();
@@ -140,6 +140,11 @@ class ProgressBookTest {
         }
     }
 
+    private List<Contract> finish(ProgressBook book) {
+        assertThat(book.advance(elves, WEEK, new Activity(XpSource.MINE, "", 10))).isTrue();
+        return book.settle(elves);
+    }
+
     @Test
     @DisplayName("a contract two servers finish between them, neither alone, is finished once, by the write that reaches the goal")
     void finishedBetweenThem() {
@@ -149,10 +154,8 @@ class ProgressBookTest {
         List<Contract> told = Collections.synchronizedList(new ArrayList<>());
         smp.onContractFinished(told::add);
         arena.onContractFinished(told::add);
-        List<Contract> first = smp.advance(elves, WEEK, new Activity(XpSource.MINE, "", 6));
-        List<Contract> second = arena.advance(elves, WEEK, new Activity(XpSource.MINE, "", 6));
-        assertThat(first).as("neither has ten by its own count").isEmpty();
-        assertThat(second).isEmpty();
+        assertThat(smp.advance(elves, WEEK, new Activity(XpSource.MINE, "", 6))).as("neither has ten by its own count").isFalse();
+        assertThat(arena.advance(elves, WEEK, new Activity(XpSource.MINE, "", 6))).isFalse();
         smp.flush();
         arena.flush();
         assertThat(told).as("the write that took it to the goal finished it, and told this server").hasSize(1);
